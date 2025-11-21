@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Adaptation Initiative: New Framework</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      .chart-container {
+        position: relative;
+        width: 100%;
+        max-width: 500px;
+        height: 300px;
+        max-height: 400px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      @media (min-width: 640px) {
+        .chart-container {
+          height: 350px;
+        }
+      }
+      @media (min-width: 1024px) {
+        .chart-container {
+          max-width: 450px;
+        }
+      }
+    </style>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              'ai-primary': '#004AAD',
+              'ai-secondary': '#0073C4',
+              'ai-accent': '#00C2E8',
+              'ai-text': '#1A2C4A',
+              'ai-light': '#FFFFFF',
+            }
+          }
+        }
+      }
+    </script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        setLogLevel('error'); 
+
+        const apiKey = "AIzaSyDTUsGvgZpLqEaw3zAomfb_paLRIPq2AOo";
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        let db;
+        let auth;
+
+        try {
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+
+            if (initialAuthToken) {
+                await signInWithCustomToken(auth, initialAuthToken);
+            } else {
+                await signInAnonymously(auth);
+            }
+        } catch (error) {
+            console.error("Firebase Initialization or Auth Error:", error);
+        }
+
+        async function fetchWithRetry(url, options, maxRetries = 5) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.ok) {
+                        return response;
+                    }
+                    if (response.status === 429 && i < maxRetries - 1) {
+                        const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        continue;
+                    }
+                    throw new Error(`API call failed with status: ${response.status}`);
+                } catch (error) {
+                    if (i === maxRetries - 1) {
+                        throw error;
+                    }
+                    const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        }
+
+        window.generateScenario = async () => {
+            const challengeInput = document.getElementById('challengeInput').value.trim();
+            const sessionSelect = document.getElementById('sessionSelect');
+            const sessionTheme = sessionSelect.options[sessionSelect.selectedIndex].text;
+            const outputArea = document.getElementById('scenarioOutput');
+            const loader = document.getElementById('scenarioLoader');
+            const generateButton = document.getElementById('generateButton');
+
+            if (!challengeInput) {
+                outputArea.innerHTML = '<p class="text-red-600">Please describe the student challenge first.</p>';
+                return;
+            }
+
+            loader.classList.remove('hidden');
+            generateButton.disabled = true;
+            outputArea.innerHTML = '';
+
+            const systemPrompt = `You are a professional scriptwriter and corporate training facilitator specializing in the Growth Mindset and the Adaptation Initiative principles. Your task is to take a given 'Student Challenge' and a 'Session Theme' and write a short, two-person role-play script between a 'Mentor' and a 'Student'. The script MUST be formatted clearly with Speaker tags (e.g., 'Mentor: ...', 'Student: ...'). The Mentor's dialogue MUST focus on applying the principles of the given Session Theme to help the student solve their challenge.`;
+            
+            const userQuery = `Student Challenge: ${challengeInput}. Session Theme: ${sessionTheme}. Write a complete role-play script.`;
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                }
+            };
+
+            try {
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                if (text) {
+                    const formattedText = text.replace(/\n/g, '<br>').replace(/Mentor:/g, '<strong class="text-ai-primary">Mentor:</strong>').replace(/Student:/g, '<strong class="text-ai-secondary">Student:</strong>');
+                    outputArea.innerHTML = `<div class="bg-gray-50 p-4 rounded-lg border border-gray-200 text-left">${formattedText}</div>`;
+                } else {
+                    outputArea.innerHTML = '<p class="text-red-600">Error generating scenario. Please try again.</p>';
+                }
+
+            } catch (error) {
+                console.error("Gemini API Error:", error);
+                outputArea.innerHTML = `<p class="text-red-600">Network error or API failure. Check console for details.</p>`;
+            } finally {
+                loader.classList.add('hidden');
+                generateButton.disabled = false;
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+
+            const tooltipTitleCallback = (tooltipItems) => {
+                const item = tooltipItems[0];
+                let label = item.chart.data.labels[item.dataIndex];
+                if (Array.isArray(label)) {
+                    return label.join(' ');
+                } else {
+                    return label;
+                }
+            };
+
+            function wrapLabel(label) {
+                if (label.length <= 16) {
+                    return label;
+                }
+                const words = label.split(' ');
+                const lines = [];
+                let currentLine = '';
+                for (const word of words) {
+                    if ((currentLine + ' ' + word).trim().length > 16) {
+                        lines.push(currentLine.trim());
+                        currentLine = word;
+                    } else {
+                        currentLine = (currentLine + ' ' + word).trim();
+                    }
+                }
+                if (currentLine) {
+                    lines.push(currentLine.trim());
+                }
+                return lines;
+            }
+
+            const feedbackCtx = document.getElementById('feedbackChart').getContext('2d');
+            const feedbackLabels = [
+                'Unsustainable Champion Workload', 
+                'Inconsistent Application', 
+                'Vague/Unmeasurable Goals'
+            ];
+            new Chart(feedbackCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: feedbackLabels.map(wrapLabel),
+                    datasets: [{
+                        label: 'Manager Feedback Themes',
+                        data: [50, 30, 20],
+                        backgroundColor: [
+                            '#004AAD',
+                            '#0073C4',
+                            '#00C2E8'
+                        ],
+                        borderColor: '#FFFFFF',
+                        borderWidth: 3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                font: {
+                                    size: 12
+                                }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: tooltipTitleCallback
+                            }
+                        }
+                    }
+                }
+            });
+
+            const metricsCtx = document.getElementById('metricsChart').getContext('2d');
+            const metricFullLabels = [
+                'Session 3: Help-Seeking (Focus: Persistence / Drop Rate)',
+                'Session 4: Self-Coaching (Focus: Student Experience / WVSAT)',
+                'Session 5: Learning (Focus: Progress / Limited Progress)'
+            ];
+            
+            new Chart(metricsCtx, {
+                type: 'bar',
+                data: {
+                    labels: metricFullLabels.map(wrapLabel),
+                    datasets: [{
+                        label: 'Primary FY26 Metric Focus',
+                        data: [9, 8, 8.5],
+                        backgroundColor: '#004AAD',
+                        borderColor: '#0073C4',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Metric Alignment Score (Conceptual)'
+                            }
+                        },
+                        y: {
+                            ticks: {
+                                font: {
+                                    size: 12
+                                }
+                            }
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        callbacks: {
+                            title: tooltipTitleCallback
+                        }
+                    }
+                }
+            });
+        });
+    </script>
+</head>
+<body class="bg-gray-100 font-sans leading-relaxed text-ai-text">
+
+    <header class="bg-ai-primary text-ai-light p-8 shadow-lg">
+        <div class="container mx-auto max-w-6xl">
+            <h1 class="text-3xl md:text-5xl font-bold">Adapting the Adaptation Initiative</h1>
+            <p class="text-xl md:text-2xl mt-2 text-ai-accent">A New Framework for Consistency and Success</p>
+        </div>
+    </header>
+
+    <main class="container mx-auto max-w-6xl p-4 md:p-8">
+
+        <section id="challenge" class="mb-12">
+            <div class="bg-ai-light rounded-lg shadow-md p-6 md:p-8">
+                <h2 class="text-3xl font-bold text-ai-primary mb-4">The Challenge: Addressing Key Feedback</h2>
+                <p class="text-lg mb-6">A mid-implementation review highlighted key challenges with the initial decentralized model. Manager feedback indicated that while conversations were productive, the process created an unsustainable workload for Champions and led to inconsistent application of core concepts. The data below illustrates the primary themes from this feedback.</p>
+                <div class="chart-container">
+                    <canvas id="feedbackChart"></canvas>
+                </div>
+                <p class="text-center text-gray-600 mt-4 italic">Analysis of manager feedback revealed three primary areas for improvement, with "Unsustainable Workload" being the most pressing issue cited by Champions.</p>
+            </div>
+        </section>
+
+        <section id="solution" class="mb-12">
+            <h2 class="text-3xl font-bold text-ai-primary mb-6 text-center">The Solution: A New Standardized Approach</h2>
+            <p class="text-lg text-center max-w-3xl mx-auto mb-8">In response to the feedback, the initiative is shifting from a decentralized model to a prescriptive, standardized process. This change is built on three core pillars designed to improve consistency, reduce workload, and align everyone to a single, clear goal.</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                
+                <div class="bg-ai-light rounded-lg shadow-md p-6 flex flex-col items-center text-center transition-all duration-300 hover:shadow-xl">
+                    <span class="text-5xl mb-4">📦</span>
+                    <h3 class="text-2xl font-bold text-ai-secondary mb-3">1. Resource Standardization</h3>
+                    <p>Champions will no longer create content from scratch. The Program Faculty will develop and distribute **"plug-and-play" activity kits** and scripted role-play scenarios, shifting the Champion's role from *creation* to *adaptation*.</p>
+                </div>
+
+                <div class="bg-ai-light rounded-lg shadow-md p-6 flex flex-col items-center text-center transition-all duration-300 hover:shadow-xl">
+                    <span class="text-5xl mb-4">🎯</span>
+                    <h3 class="text-2xl font-bold text-ai-secondary mb-3">2. Goal Refinement</h3>
+                    <p>The core purpose will be re-communicated as a **single, measurable business goal** (e.g., reducing a specific drop-rate factor). This ensures all activities are aligned to a meaningful, shared outcome and provides a clear "why" for the initiative.</p>
+                </div>
+
+                <div class="bg-ai-light rounded-lg shadow-md p-6 flex flex-col items-center text-center transition-all duration-300 hover:shadow-xl">
+                    <span class="text-5xl mb-4">🤝</span>
+                    <h3 class="text-2xl font-bold text-ai-secondary mb-3">3. Accountability & Engagement</h3>
+                    <p>The "Ask" for participation will be clarified to ensure **everyone participates**. New motivational drivers, such as contests, will be implemented to incentivize sharing successful examples of applying the initiative's principles.</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="generator" class="mb-12">
+            <div class="bg-ai-light rounded-lg shadow-md p-6 md:p-8 border-t-8 border-ai-accent">
+                <h2 class="text-3xl font-bold text-ai-primary mb-4">✨ Prescriptive Kit Creator (Gemini API)</h2>
+                <p class="text-lg mb-6">Instantly generate a scripted role-play scenario for your team training. Input a common student challenge and select the corresponding Adaptation Initiative session theme to ensure the Mentor dialogue focuses on the correct principle.</p>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                    <div class="md:col-span-1">
+                        <label for="sessionSelect" class="block text-sm font-medium text-gray-700 mb-2">Select Session Theme</label>
+                        <select id="sessionSelect" class="w-full p-2 border border-gray-300 rounded-md focus:ring-ai-secondary focus:border-ai-secondary">
+                            <option value="session3">Session 3: Help-Seeking as a Strength</option>
+                            <option value="session4">Session 4: The Power of Self-Coaching</option>
+                            <option value="session5">Session 5: A Better Way to Think About Learning</option>
+                        </select>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="challengeInput" class="block text-sm font-medium text-gray-700 mb-2">Describe Student Challenge (e.g., "Student is struggling with procrastination.")</label>
+                        <input type="text" id="challengeInput" placeholder="Enter student challenge..." class="w-full p-2 border border-gray-300 rounded-md focus:ring-ai-secondary focus:border-ai-secondary">
+                    </div>
+                </div>
+
+                <button id="generateButton" onclick="generateScenario()" class="w-full bg-ai-secondary text-ai-light font-bold py-3 px-4 rounded-lg shadow-md hover:bg-ai-primary transition-colors duration-300">
+                    Generate Role-Play Script ✨
+                </button>
+
+                <div class="mt-8">
+                    <h3 class="text-xl font-bold text-ai-text mb-3">Generated Scenario:</h3>
+                    <div id="scenarioLoader" class="hidden text-center py-6">
+                        <div class="animate-spin inline-block w-8 h-8 border-4 border-ai-accent border-t-ai-primary rounded-full"></div>
+                        <p class="text-sm text-gray-500 mt-2">Generating prescriptive script...</p>
+                    </div>
+                    <div id="scenarioOutput" class="min-h-[100px] bg-gray-100 p-4 rounded-lg text-gray-700 text-center flex items-center justify-center">
+                        Your professional role-play script will appear here.
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="process" class="mb-12">
+            <h2 class="text-3xl font-bold text-ai-primary mb-6 text-center">The New 4-Week Implementation Cycle</h2>
+            <p class="text-lg text-center max-w-3xl mx-auto mb-8">To drive consistency and provide structured feedback, all remaining sessions will adhere to a new, standardized 4-week cycle. This "train-the-trainer" model ensures Champions are fully equipped before presenting content to their teams.</p>
+            
+            <div class="bg-ai-light rounded-lg shadow-md p-6 md:p-8">
+                <div class="flex flex-col md:flex-row md:items-stretch justify-between space-y-4 md:space-y-0 md:space-x-4">
+
+                    <div class="flex-1 bg-gray-50 border border-gray-200 rounded-lg p-4 text-center">
+                        <span class="text-sm font-semibold text-ai-secondary">WEEK 1</span>
+                        <h4 class="text-lg font-bold text-ai-text my-2">Faculty Presents Content</h4>
+                        <p class="text-sm text-gray-700">Faculty presents the core session content and new prescriptive "plug-and-play" activity kit to all Champions.</p>
+                        <p class="text-xs font-bold text-ai-primary mt-3">GOAL: Ensure consistent understanding.</p>
+                    </div>
+
+                    <div class="flex md:hidden items-center justify-center text-ai-primary text-3xl font-bold">
+                        <span>↓</span>
+                    </div>
+                    <div class="hidden md:flex items-center justify-center text-ai-primary text-3xl font-bold">
+                        <span>→</span>
+                    </div>
+
+                    <div class="flex-1 bg-gray-50 border border-gray-200 rounded-lg p-4 text-center">
+                        <span class="text-sm font-semibold text-ai-secondary">WEEK 2</span>
+                        <h4 class="text-lg font-bold text-ai-text my-2">Champions Build & Adapt</h4>
+                        <p class="text-sm text-gray-700">The assigned Champion team validates and customizes the assets for their vertical's specific needs.</p>
+                        <p class="text-xs font-bold text-ai-primary mt-3">GOAL: Validate and adapt, not create.</p>
+                    </div>
+
+                    <div class="flex md:hidden items-center justify-center text-ai-primary text-3xl font-bold">
+                        <span>↓</span>
+                    </div>
+                    <div class="hidden md:flex items-center justify-center text-ai-primary text-3xl font-bold">
+                        <span>→</span>
+                    </div>
+
+                    <div class="flex-1 bg-gray-50 border border-gray-200 rounded-lg p-4 text-center">
+                        <span class="text-sm font-semibold text-ai-secondary">WEEK 3</span>
+                        <h4 class="text-lg font-bold text-ai-text my-2">Train-the-Trainer</h4>
+                        <p class="text-sm text-gray-700">The assigned team presents their plan to all Champions. Faculty provides final feedback and clarification.</p>
+                        <p class="text-xs font-bold text-ai-primary mt-3">GOAL: Ensure quality and consistency.</p>
+                    </div>
+
+                    <div class="flex md:hidden items-center justify-center text-ai-primary text-3xl font-bold">
+                        <span>↓</span>
+                    </div>
+                    <div class="hidden md:flex items-center justify-center text-ai-primary text-3xl font-bold">
+                        <span>→</span>
+                    </div>
+
+                    <div class="flex-1 bg-ai-accent text-ai-text rounded-lg p-4 text-center shadow-lg">
+                        <span class="text-sm font-semibold text-ai-primary">WEEK 4</span>
+                        <h4 class="text-lg font-bold text-ai-text my-2">Rollout to Buddy Teams</h4>
+                        <p class="text-sm text-gray-900">Champions present the standardized content and lead activities with their cross-vertical buddy teams.</p>
+                        <p class="text-xs font-bold text-ai-primary mt-3">GOAL: Standardized delivery to all mentors.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="schedule" class="mb-12">
+            <h2 class="text-3xl font-bold text-ai-primary mb-6 text-center">Revised Schedule & Metric Alignment</h2>
+            <p class="text-lg text-center max-w-3xl mx-auto mb-8">The remaining sessions will be deployed on this new 4-week cadence. Each session is now explicitly tied to a primary FY26 business metric, providing clear alignment between the initiative's activities and core business outcomes, directly addressing the "Refine Goal" pillar.</p>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                
+                <div class="bg-ai-light rounded-lg shadow-md p-6 md:p-8">
+                    <h3 class="text-2xl font-bold text-ai-secondary mb-6">Implementation Timeline (Jan - Apr)</h3>
+                    <div class="relative border-l-4 border-ai-accent pl-6 space-y-8">
+                        
+                        <div class="relative">
+                            <div class="absolute -left-8 bg-ai-primary h-4 w-4 rounded-full border-4 border-ai-light"></div>
+                            <p class="text-sm font-semibold text-gray-500">JANUARY (W/O 1/5)</p>
+                            <h4 class="text-lg font-bold text-ai-text">Session 3: Help-Seeking as a Strength</h4>
+                            <p class="text-sm text-gray-700">Focus: Building resilience and persistence.</p>
+                        </div>
+                        
+                        <div class="relative">
+                            <div class="absolute -left-8 bg-ai-primary h-4 w-4 rounded-full border-4 border-ai-light"></div>
+                            <p class="text-sm font-semibold text-gray-500">FEBRUARY (W/O 2/2)</p>
+                            <h4 class="text-lg font-bold text-ai-text">Session 4: The Power of Self-Coaching</h4>
+                            <p class="text-sm text-gray-700">Focus: Improving mentor and student experience.</p>
+                        </div>
+
+                        <div class="relative">
+                            <div class="absolute -left-8 bg-ai-primary h-4 w-4 rounded-full border-4 border-ai-light"></div>
+                            <p class="text-sm font-semibold text-gray-500">MARCH (W/O 3/2)</p>
+                            <h4 class="text-lg font-bold text-ai-text">Session 5: A Better Way to Think About Learning</h4>
+                            <p class="text-sm text-gray-700">Focus: Driving progress and academic success.</p>
+                        </div>
+
+                        <div class="relative">
+                            <div class="absolute -left-8 bg-ai-primary h-4 w-4 rounded-full border-4 border-ai-light"></div>
+                            <p class="text-sm font-semibold text-gray-500">APRIL (W/O 3/30)</p>
+                            <h4 class="text-lg font-bold text-ai-text">Session 6: Pulling It All Together</h4>
+                            <p class="text-sm text-gray-700">Focus: Cumulative review and long-term application.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-ai-light rounded-lg shadow-md p-6 md:p-8">
+                    <h3 class="text-2xl font-bold text-ai-secondary mb-6">Alignment with FY26 Metrics</h3>
+                    <p class="text-base mb-6">Each session's content is designed to directly influence a key business metric. This chart shows the primary metric focus for the upcoming sessions, clarifying the "why" behind each topic.</p>
+                    <div class="chart-container" style="max-width: 100%; height: 350px; max-height: 450px;">
+                        <canvas id="metricsChart"></canvas>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="bg-ai-text text-ai-light p-6 mt-12">
+        <div class="container mx-auto max-w-6xl text-center">
+            <p>&copy; 2025 Program Faculty Team</p>
+            <p class="text-sm text-gray-400">Adaptation Initiative Process v2.0</p>
+        </div>
+    </footer>
+</body>
+</html>
